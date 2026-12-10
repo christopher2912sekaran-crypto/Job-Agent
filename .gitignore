@@ -13,3 +13,5 @@ __pycache__/
 # Method scratch
 .claude/cco-incoming/
 .claude/settings.local.json
+config.local.yaml
+screenshots/
