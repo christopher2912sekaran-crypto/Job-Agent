@@ -2,8 +2,7 @@ Title: Sprint 2 - CLI fetch/status and broad filters
 # Sprint 1 lead note (2026-12-11)
 ## Needs user first
 - Sign off docs/GOAL.md (still a template; run the goal-setting skill). docs/PLAN.md holds the agreed plan.
-- On GitHub: set the default branch to `main` (gh CLI not installed), then open a PR from `feature/phase-0-1-gmail` into `main`.
-- Optional: publish the Google OAuth app (Branding page needs homepage + privacy URLs) or re-approve sign-in every 7 days.
+- User direction (2026-12-11): keep all work on `feature/phase-0-1-gmail`; the user merges to main later. Goal: a working automatic job applier. User re-approves Gmail sign-in every 7 days (OAuth stays in Testing). When token.json expires, re-run sign-in and tell the user.
 
 ## Done
 - Method set up; plan agreed (D-1: quantity mode, auto-submit 1/hour/platform, no LLM).
@@ -18,6 +17,8 @@ Title: Sprint 2 - CLI fetch/status and broad filters
 1. `cli.py` with `job-agent fetch` (search LinkedIn alerts, skip emails already read, store jobs) and `status`.
 2. Run `fetch` on the real inbox twice: second run adds 0 jobs (phase 1 done criterion).
 3. Phase 2: preferences.yaml filters (exclude keywords/companies only) and the apply queue.
+4. New (user request): daily report - applied count per platform, list of jobs applied (title, company, link, time), failed / needs-answer jobs with reason, new jobs found, replies (interview/rejection) once the tracker exists. CLI `job-agent report` plus a saved file per day; add to docs/PLAN.md.
+5. Then phase 3 (LinkedIn Easy Apply, dry run first) and phase 4 (hourly scheduler).
 
 ## Owed checks
 - Phase 1 criterion "running twice stores each job once" on the real inbox: not run yet (CLI missing).
