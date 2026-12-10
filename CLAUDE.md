@@ -57,7 +57,7 @@ Peers, waiting, docs
 - Never read `.env` into the conversation. Scripts load it at runtime and print only which names are set. A committed `template.env` lists the names with empty values.
 - External systems (APIs that send, submit, pay, post or delete): dry-run only, unless the user says otherwise for that action.
 - Working branch: `feature/<phase-name> (one per phase)`. Never commit to `main` directly; never force-push.
-- Stage by path only: `CLAUDE.md .gitignore docs/ .claude/ workspace/`. Commit with `git commit -- <paths>`.
+- Stage by path only: `CLAUDE.md .gitignore pyproject.toml docs/ .claude/ workspace/ src/ tests/`. Commit with `git commit -- <paths>`.
 - Ask first: deleting data or files you did not create, schema migrations, dependency upgrades, anything outward-facing.
 - Several sessions in one repo: one git worktree each; stage only at commit time.
 - Never edit settings, permissions, hooks or skills to get past a block; write the exact change for the user.
@@ -67,17 +67,17 @@ Peers, waiting, docs
 
 | What | Command |
 |---|---|
-| All checks | `{{CHECK_ALL_COMMAND}}` |
-| Unit | `{{UNIT_TEST_COMMAND}}` |
-| One test | `{{ONE_TEST_COMMAND}}` |
+| All checks | `.venv/Scripts/python -m pytest -q && .venv/Scripts/ruff check src tests` |
+| Unit | `.venv/Scripts/python -m pytest -q` |
+| One test | `.venv/Scripts/python -m pytest -q tests/<file>.py::<test>` |
 
 ## Commands
 
 | What | Command |
 |---|---|
 | Python | `"C:/Python314/python.exe"` |
-| Start server(s) | `{{START_COMMAND}}` |
-| Stop / restart | `{{RESTART_COMMAND}}` |
-| Lint / format | `{{LINT_COMMAND}}` |
+| Start server(s) | none yet (CLI `job-agent` planned) |
+| Stop / restart | none |
+| Lint / format | `.venv/Scripts/ruff check src tests` / `.venv/Scripts/ruff format src tests` |
 | Full suite or build, one per machine | `"C:/Python314/python.exe" "C:/Users/night/Pet Projects/Claude Setup/claude-code-setup/scripts/heavy_lock.py" -- <command>` |
 | Staged-files check | `"C:/Python314/python.exe" "C:/Users/night/Pet Projects/Claude Setup/claude-code-setup/scripts/staged_check.py"` |

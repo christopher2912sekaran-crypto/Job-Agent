@@ -8,3 +8,14 @@ Format:
     Decision: what we do.
     Rejected: other options, one line each.
     Why: the reason, with the number or incident behind it.
+
+## D-1 (2026-12-11) Quantity mode, auto-submit, no LLM dependency
+Decision: Broad filters, auto-submit one application per hour per platform in active hours, daily cap, stop on captcha; no Claude API.
+Rejected: assisted (stop-before-Submit) default; LLM scoring.
+Why: user chose quantity and auto-submit; Claude Pro has no API access.
+
+## D-2 (2026-12-11) Parse LinkedIn alerts from the plain-text part
+Decision: parse text/plain (cards split by dashed lines; title/company/location before `View job:`).
+Rejected: HTML parsing.
+Why: 30/30 jobs parsed correctly from 5 real alerts; HTML is ~95 KB of tables.
+

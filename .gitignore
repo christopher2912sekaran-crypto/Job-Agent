@@ -16,3 +16,6 @@ __pycache__/
 config.local.yaml
 screenshots/
 client_secret*.json
+data/
+samples/
+*.egg-info/
