@@ -29,3 +29,8 @@ Why: the report needs per-day applied/failed/needs-answer with reasons and times
 Decision: `preferences.yaml` (gitignored, example committed): exclude title keywords (substring), exclude companies (exact), optional include keywords and locations; empty = pass all.
 Rejected: scoring or regex rules.
 Why: quantity mode (D-1); with defaults 79/79 real jobs queue.
+
+## D-5 (2026-12-11) Playwright drives the installed Chrome
+Decision: dependency `playwright` (1.65.3, user approved); launch with `channel="chrome"` and a persistent profile in `browser-profile/` the user signs into by hand.
+Rejected: Playwright's bundled Chromium (extra download, looks less like a real browser); Selenium.
+Why: Chrome 158 already installed and launches headless from the venv; a real profile lowers the risk flagged in PLAN.md.

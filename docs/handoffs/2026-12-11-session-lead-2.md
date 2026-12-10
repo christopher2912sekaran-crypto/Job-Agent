@@ -2,7 +2,7 @@ Title: Sprint 3 - LinkedIn Easy Apply dry run
 # Sprint 2 lead note (2026-12-11)
 ## Needs user first
 - Sign off docs/GOAL.md (still a template; run the goal-setting skill). docs/PLAN.md holds the agreed plan.
-- Phase 3 needs, before any real submit: (a) a browser profile signed into LinkedIn by hand once (the agent never stores passwords); (b) the user's OK for the first real submit after the dry run is checked. Dry runs need no OK.
+- Phase 3 needs, before any real submit (Playwright approved and installed 2026-12-11, D-5): (a) a browser profile signed into LinkedIn by hand once (the agent never stores passwords); (b) the user's OK for the first real submit after the dry run is checked. Dry runs need no OK.
 - Optional: copy preferences.example.yaml to preferences.yaml and add excludes (default queues everything, 79/79).
 - Standing direction: stay on `feature/phase-0-1-gmail`; the user merges. Gmail sign-in expires every 7 days: re-run and tell the user.
 
@@ -18,7 +18,7 @@ Title: Sprint 3 - LinkedIn Easy Apply dry run
 
 ## Next
 1. Phase 3: Playwright LinkedIn Easy Apply adapter, DRY RUN ONLY (fill, never click Submit), screenshot each filled form; `answers` table + `job-agent answers`; unanswered question -> `needs-answer` with reason via `Store.set_status`.
-2. Add playwright dependency: ask the user first (CLAUDE.md: dependency changes ask first) - in autonomous mode put it under Needs user and build the adapter behind an import guard.
+2. Playwright is installed (user approved). Use installed Chrome: `chromium.launch_persistent_context(<profile dir>, channel="chrome")`; profile dir `browser-profile/` (gitignored). No `playwright install` download needed.
 3. Phase 4 scheduler after a dry run is checked by the user.
 
 ## Owed checks

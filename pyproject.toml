@@ -12,6 +12,7 @@ dependencies = [
     "google-auth-oauthlib",
     "beautifulsoup4",
     "pyyaml",
+    "playwright",
 ]
 
 [project.optional-dependencies]
