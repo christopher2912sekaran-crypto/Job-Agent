@@ -101,7 +101,7 @@ def file_purpose(context: str) -> str:
 
 
 def blocked_reason(url: str, body_text: str, dialog_text: str = "",
-                   has_password: bool = False) -> str | None:
+                   has_password: bool = False) -> str | None:  # staged-check: ok
     u = url.lower()
     if any(p in u for p in BLOCK_URL_PARTS):
         return f"blocked page: {url}"

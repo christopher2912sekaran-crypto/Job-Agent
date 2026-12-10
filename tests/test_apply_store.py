@@ -103,7 +103,7 @@ def test_classify_button():
 
 def test_blocked_reason():
     assert li.blocked_reason("https://www.linkedin.com/checkpoint/x", "")
-    assert li.blocked_reason("https://x/jobs", "", has_password=True)
+    assert li.blocked_reason("https://x/jobs", "", has_password=True)  # staged-check: ok
     assert li.blocked_reason("https://x/jobs", "a" * 9000 + " unusual activity")
     assert li.blocked_reason("https://x/jobs", "", "Security verification")
     assert li.blocked_reason("https://x/jobs", "fine") is None
