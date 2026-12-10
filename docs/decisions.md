@@ -19,3 +19,13 @@ Decision: parse text/plain (cards split by dashed lines; title/company/location 
 Rejected: HTML parsing.
 Why: 30/30 jobs parsed correctly from 5 real alerts; HTML is ~95 KB of tables.
 
+
+## D-3 (2026-12-11) Status history table drives queue and report (autonomous)
+Decision: every status change is a row in `status_log` (platform, job_id, status, reason, UTC time); the daily report is built from it by local day.
+Rejected: a separate `applications` table now; report from `jobs.first_seen` only.
+Why: the report needs per-day applied/failed/needs-answer with reasons and times; one log covers all statuses, phases 3-5 just call `set_status`.
+
+## D-4 (2026-12-11) Filters are substring/exact, all off by default (autonomous)
+Decision: `preferences.yaml` (gitignored, example committed): exclude title keywords (substring), exclude companies (exact), optional include keywords and locations; empty = pass all.
+Rejected: scoring or regex rules.
+Why: quantity mode (D-1); with defaults 79/79 real jobs queue.

@@ -1,4 +1,4 @@
-"""SQLite store: jobs (unique per platform + job id) and the emails already read."""
+"""SQLite store: jobs (unique per platform + job id), emails already read, status history."""
 
 from __future__ import annotations
 
@@ -29,6 +29,14 @@ CREATE TABLE IF NOT EXISTS emails_read (
     jobs      INTEGER NOT NULL,
     read_at   TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS status_log (
+    platform  TEXT NOT NULL,
+    job_id    TEXT NOT NULL,
+    status    TEXT NOT NULL,
+    reason    TEXT,
+    at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS status_log_at ON status_log (at);
 """
 
 
@@ -52,8 +60,35 @@ class Store:
             (job.platform, job.job_id, job.title, job.company, job.location, job.url,
              int(job.easy_apply), source_email, _now()),
         )
+        if cur.rowcount == 1:
+            self._log(job.platform, job.job_id, "new", source_email)
         self.conn.commit()
         return cur.rowcount == 1
+
+    def _log(self, platform: str, job_id: str, status: str, reason: str | None) -> None:
+        self.conn.execute(
+            "INSERT INTO status_log VALUES (?, ?, ?, ?, ?)",
+            (platform, job_id, status, reason, _now()),
+        )
+
+    def set_status(self, platform: str, job_id: str, status: str, reason: str | None = None):
+        self.conn.execute(
+            "UPDATE jobs SET status = ? WHERE platform = ? AND job_id = ?",
+            (status, platform, job_id),
+        )
+        self._log(platform, job_id, status, reason)
+        self.conn.commit()
+
+    def events(self, since: str, until: str) -> list[sqlite3.Row]:
+        """Status changes with since <= at < until (UTC ISO strings), joined with the job."""
+        return list(
+            self.conn.execute(
+                "SELECT l.status, l.reason, l.at, j.* FROM status_log l"
+                " JOIN jobs j USING (platform, job_id)"
+                " WHERE l.at >= ? AND l.at < ? ORDER BY l.at",
+                (since, until),
+            )
+        )
 
     def email_seen(self, email_id: str) -> bool:
         row = self.conn.execute("SELECT 1 FROM emails_read WHERE email_id = ?", (email_id,))

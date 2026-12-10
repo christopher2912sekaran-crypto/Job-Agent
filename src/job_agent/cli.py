@@ -1,0 +1,114 @@
+"""job-agent command line: fetch, status, queue, report."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import date
+
+from job_agent import config, filters, report
+from job_agent.models import Job
+from job_agent.parsers import linkedin
+from job_agent.store.db import Store
+
+
+def cmd_fetch(cfg: config.Config, store: Store, args: argparse.Namespace) -> int:
+    from job_agent.gmail.client import Gmail  # Google libraries load only when needed
+
+    gmail = Gmail(cfg)
+    query = f"{linkedin.SENDER_QUERY} newer_than:{args.days}d"
+    ids = gmail.search(query, limit=args.limit)
+    emails = new_jobs = skipped = 0
+    for msg_id in ids:
+        if store.email_seen(msg_id):
+            skipped += 1
+            continue
+        email = gmail.get(msg_id)
+        jobs = linkedin.parse(email.text)
+        added = sum(store.add_job(job, source_email=email.id) for job in jobs)
+        store.mark_email(email.id, email.sender, email.subject, len(jobs))
+        emails += 1
+        new_jobs += added
+        print(f"  {email.subject[:70]}: {len(jobs)} jobs, {added} new")
+    print(f"fetch: {len(ids)} emails found, {emails} read, {skipped} already read, "
+          f"{new_jobs} new jobs")
+    return 0
+
+
+def cmd_status(cfg: config.Config, store: Store, args: argparse.Namespace) -> int:
+    counts = store.counts()
+    if not counts:
+        print("No jobs yet. Run: job-agent fetch")
+        return 0
+    for platform, by_status in sorted(counts.items()):
+        parts = ", ".join(f"{s} {n}" for s, n in sorted(by_status.items()))
+        print(f"{platform}: {sum(by_status.values())} jobs ({parts})")
+    return 0
+
+
+def _job(row) -> Job:
+    return Job(row["platform"], row["job_id"], row["title"], row["company"], row["location"],
+               row["url"], bool(row["easy_apply"]))
+
+
+def cmd_queue(cfg: config.Config, store: Store, args: argparse.Namespace) -> int:
+    prefs = filters.load(cfg.preferences_path)
+    queued = skipped = 0
+    for row in store.jobs(status="new", limit=100_000):
+        reason = filters.check(_job(row), prefs)
+        if reason:
+            store.set_status(row["platform"], row["job_id"], "skipped", reason)
+            skipped += 1
+        else:
+            store.set_status(row["platform"], row["job_id"], "queued")
+            queued += 1
+    print(f"queue: {queued} queued, {skipped} skipped by filters")
+    rows = store.jobs(status="queued", limit=args.limit)
+    for r in rows:
+        flag = "EA" if r["easy_apply"] else "  "
+        print(f"  {flag} [{r['platform']}] {r['title']} - {r['company']} ({r['location']})")
+    return 0
+
+
+def cmd_report(cfg: config.Config, store: Store, args: argparse.Namespace) -> int:
+    day = date.fromisoformat(args.date) if args.date else date.today()
+    text = report.build(store, day)
+    cfg.reports_dir.mkdir(parents=True, exist_ok=True)
+    path = cfg.reports_dir / f"{day.isoformat()}.md"
+    path.write_text(text, encoding="utf-8")
+    print(text)
+    print(f"Saved: {path}")
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="job-agent")
+    sub = p.add_subparsers(dest="command", required=True)
+    f = sub.add_parser("fetch", help="read new LinkedIn alert emails and store their jobs")
+    f.add_argument("--days", type=int, default=7, help="look back this many days (default 7)")
+    f.add_argument("--limit", type=int, default=200, help="most emails to look at")
+    sub.add_parser("status", help="job counts per platform and status")
+    q = sub.add_parser("queue", help="filter new jobs into the apply queue and list it")
+    q.add_argument("--limit", type=int, default=50, help="most queued jobs to list")
+    r = sub.add_parser("report", help="daily report; also saved to data/reports/<date>.md")
+    r.add_argument("--date", help="YYYY-MM-DD, default today")
+    return p
+
+
+COMMANDS = {"fetch": cmd_fetch, "status": cmd_status, "queue": cmd_queue, "report": cmd_report}
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):  # Windows consoles: never crash on an emoji subject
+        sys.stdout.reconfigure(errors="replace")
+    cfg = config.load()
+    store = Store(cfg.db_path)
+    try:
+        return COMMANDS[args.command](cfg, store, args)
+    finally:
+        store.conn.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

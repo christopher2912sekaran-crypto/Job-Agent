@@ -18,6 +18,8 @@ class Config:
     credentials_path: Path
     token_path: Path
     db_path: Path
+    preferences_path: Path
+    reports_dir: Path
 
 
 def load(root: Path = ROOT) -> Config:
@@ -32,4 +34,6 @@ def load(root: Path = ROOT) -> Config:
         credentials_path=root / data.get("credentials_path", "credentials.json"),
         token_path=root / data.get("token_path", "token.json"),
         db_path=root / data.get("db_path", "data/job_agent.db"),
+        preferences_path=root / data.get("preferences_path", "preferences.yaml"),
+        reports_dir=root / data.get("reports_dir", "data/reports"),
     )

@@ -51,7 +51,8 @@ Gmail API ──> reply tracker ──> status updates ──────┘
 | `scheduler/` | Takes the next queued job for each platform, one per hour within active hours. Applies the daily cap and the stop-on-captcha rule | Runs as a long-lived process or a Windows Task Scheduler job |
 | `apply/` | One Playwright adapter per platform: open the job, fill the fields from `answers`, upload the resume, submit, then save a screenshot and log the result | A question with no saved answer marks the job `needs-answer` and the agent moves on. Once you answer it in the CLI, the answer is reused everywhere |
 | `tracker/` | Matches Gmail replies to applications and updates their status | Daily summary in the CLI |
-| `cli/` | `fetch`, `queue`, `run`, `pause <platform>`, `answers` (answer pending questions), `status`, `--dry-run` | |
+| `cli/` | `fetch`, `queue`, `run`, `pause <platform>`, `answers` (answer pending questions), `status`, `report`, `--dry-run` | |
+| `report` | Daily report (user request 2026-12-11): applied count per platform; jobs applied (title, company, link, time); failed and needs-answer jobs with reason; new jobs found; replies (interview / rejection) once the tracker exists | `job-agent report`, also saved to `data/reports/<date>.md` |
 
 Kept out of git: `credentials.json`, `token.json`, `.env`, `config.local.yaml`, the browser profile, the database and screenshots.
 

@@ -1,0 +1,5 @@
+# Copy to preferences.yaml (gitignored) and edit. Quantity mode: anything not excluded is queued.
+exclude_title_keywords: []   # e.g. [intern, "sales executive"]; case-insensitive substring of the title
+exclude_companies: []        # exact company names, case-insensitive
+include_title_keywords: []   # empty = every title
+locations: []                # empty = any location (filter off)

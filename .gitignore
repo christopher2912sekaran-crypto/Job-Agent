@@ -19,3 +19,4 @@ client_secret*.json
 data/
 samples/
 *.egg-info/
+preferences.yaml
