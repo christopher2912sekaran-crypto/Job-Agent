@@ -20,6 +20,7 @@ class Config:
     db_path: Path
     preferences_path: Path
     reports_dir: Path
+    browser_profile: Path
 
 
 def load(root: Path = ROOT) -> Config:
@@ -36,4 +37,5 @@ def load(root: Path = ROOT) -> Config:
         db_path=root / data.get("db_path", "data/job_agent.db"),
         preferences_path=root / data.get("preferences_path", "preferences.yaml"),
         reports_dir=root / data.get("reports_dir", "data/reports"),
+        browser_profile=root / data.get("browser_profile", "browser-profile"),
     )

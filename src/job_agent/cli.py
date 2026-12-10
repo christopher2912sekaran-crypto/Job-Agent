@@ -1,4 +1,4 @@
-"""job-agent command line: fetch, status, queue, report."""
+"""job-agent command line: fetch, status, queue, report, login."""
 
 from __future__ import annotations
 
@@ -81,6 +81,16 @@ def cmd_report(cfg: config.Config, store: Store, args: argparse.Namespace) -> in
     return 0
 
 
+def cmd_login(cfg: config.Config, store: Store, args: argparse.Namespace) -> int:
+    from job_agent import browser
+
+    print(f"Opening Chrome (profile {cfg.browser_profile}). Sign in to {args.platform}, "
+          "then close the window.")
+    browser.open_for_login(cfg.browser_profile, args.platform)
+    print("Window closed; the sign-in is saved in the profile.")
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="job-agent")
     sub = p.add_subparsers(dest="command", required=True)
@@ -92,10 +102,13 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument("--limit", type=int, default=50, help="most queued jobs to list")
     r = sub.add_parser("report", help="daily report; also saved to data/reports/<date>.md")
     r.add_argument("--date", help="YYYY-MM-DD, default today")
+    lg = sub.add_parser("login", help="open the agent's Chrome profile to sign in by hand")
+    lg.add_argument("platform", choices=["linkedin"])
     return p
 
 
-COMMANDS = {"fetch": cmd_fetch, "status": cmd_status, "queue": cmd_queue, "report": cmd_report}
+COMMANDS = {"fetch": cmd_fetch, "status": cmd_status, "queue": cmd_queue, "report": cmd_report,
+            "login": cmd_login}
 
 
 def main(argv: list[str] | None = None) -> int:
