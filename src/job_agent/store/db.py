@@ -62,7 +62,8 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-SENSITIVE = re.compile(r"password|passcode|verification code|security code|\botp\b|one[- ]time",
+SENSITIVE = re.compile(r"password|passcode|verification code|security code|\botp\b"
+                       r"|one[- ]time (?:code|pin|passcode)",
                        re.IGNORECASE)
 
 
@@ -151,6 +152,12 @@ class Store:
             (platform, job_id, normalize_question(question), question.strip(), kind,
              json.dumps(options or []), _now()),
         )
+        self.conn.commit()
+
+    def clear_questions(self, platform: str, job_id: str) -> None:
+        """Drop a job's pending questions (its last run ended some other way)."""
+        self.conn.execute("DELETE FROM questions WHERE platform = ? AND job_id = ?",
+                          (platform, job_id))
         self.conn.commit()
 
     def pending_questions(self) -> list[sqlite3.Row]:

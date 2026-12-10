@@ -7,7 +7,8 @@ from datetime import UTC, date, datetime, time, timedelta
 
 from job_agent.store.db import Store
 
-PROBLEM = ("failed", "needs-answer")
+PROBLEM = ("failed", "paused-blocked", "needs-answer")
+DRY_RUNS = ("dry-run-filled", "dry-run-failed", "unsupported", "no-easy-apply")
 REPLIES = ("interview", "rejected", "offer", "replied")
 
 
@@ -49,7 +50,14 @@ def build(store: Store, day: date) -> str:
     out.append("## Applied")
     out += [f"- {_local(r['at'])} [{r['platform']}] {_line(r)}" for r in applied] or ["- none"]
     out.append("")
-    out.append("## Failed or needs an answer")
+    out.append("## Dry runs (nothing submitted)")
+    dry = [r for s in DRY_RUNS for r in by_status.get(s, [])]
+    out += [
+        f"- {r['status']}: [{r['platform']}] {_line(r)} - {r['reason'] or 'no reason logged'}"
+        for r in dry
+    ] or ["- none"]
+    out.append("")
+    out.append("## Failed, blocked or needs an answer")
     problems = [r for s in PROBLEM for r in by_status.get(s, [])]
     out += [
         f"- {r['status']}: [{r['platform']}] {_line(r)} - {r['reason'] or 'no reason logged'}"

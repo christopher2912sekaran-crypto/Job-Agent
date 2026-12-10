@@ -20,7 +20,7 @@ MAX_STEPS = 12
 BLOCK_URL_PARTS = ("/checkpoint", "/authwall", "/login", "/uas/", "captcha")
 BLOCK_TEXT_PARTS = ("security verification", "verify you're a human", "unusual activity",
                     "let's do a quick security check", "captcha")
-NEXT_WORDS = ("next", "continue", "review")
+NEXT_RE = re.compile(r"\b(next|continue|review)\b")  # whole words: "Preview" is not "Review"
 
 
 class ClickRefused(Exception):
@@ -29,7 +29,7 @@ class ClickRefused(Exception):
 
 @dataclass
 class Result:
-    outcome: str  # filled | needs-answer | blocked | failed | no-easy-apply
+    outcome: str  # filled | needs-answer | blocked | failed | no-easy-apply | unsupported
     reason: str = ""
     screenshots: list[str] = field(default_factory=list)
     questions: list[dict] = field(default_factory=list)  # {question, kind, options}
@@ -89,7 +89,7 @@ def classify_button(text: str | None, aria: str | None = None) -> str:
         return "submit"
     if "dismiss" in t or "back" in t.split():
         return "other"
-    return "next" if any(w in t for w in NEXT_WORDS) else "other"
+    return "next" if NEXT_RE.search(t) else "other"
 
 
 def file_purpose(context: str) -> str:
@@ -100,13 +100,43 @@ def file_purpose(context: str) -> str:
     return "resume" if re.search(r"\bresume\b|\bcv\b|curriculum", c) else "other"
 
 
+CLOSED_TEXT_PARTS = ("unable to load the page", "job posting has been removed",
+                     "no longer accepting applications")
+
+
+def on_job_page(url: str, job_id: str) -> bool:
+    """True only on this job's own page; a closed posting often redirects to a search list."""
+    return bool(re.match(rf"https://(?:[a-z]+\.)?linkedin\.com/(?:comm/)?jobs/view/"
+                         rf"(?:[^/?#]*-)?{re.escape(job_id)}(?:[/?#]|$)", url))
+
+
+def is_easy_apply_dialog(text: str) -> bool:
+    """The Easy Apply modal ("Apply to <company>"), not the external-apply / share-profile one."""
+    t = " ".join(text.lower().split())
+    return "apply to " in t and not any(
+        w in t for w in ("share your profile", "continue to apply", "external site", "company website"))
+
+
+def closed_reason(body_text: str) -> str | None:
+    """Why a job page has no Easy Apply because the posting is gone or closed."""
+    t = body_text.lower()
+    for p in CLOSED_TEXT_PARTS:
+        if p in t:
+            return f"posting closed or removed: page says {p!r}"
+    return None
+
+
 def blocked_reason(url: str, body_text: str, dialog_text: str = "",
-                   has_password: bool = False) -> str | None:  # staged-check: ok
+                   has_password: bool = False,  # staged-check: ok
+                   has_login: bool = False) -> str | None:
+    """body_text must already exclude the job description (BODY_TEXT_JS does that)."""
     u = url.lower()
     if any(p in u for p in BLOCK_URL_PARTS):
         return f"blocked page: {url}"
     if has_password:
         return "blocked: password field on page"
+    if has_login:
+        return "blocked: sign-in prompt on page (not signed in?)"
     text = f"{body_text}\n{dialog_text}".lower()
     for p in BLOCK_TEXT_PARTS:
         if p in text:
@@ -134,9 +164,9 @@ def decide_step(fields: list[dict], answers: dict[str, str], resume_selected: bo
                 if resume_path and resume_path.exists():
                     actions.append({"op": "upload", "idx": f["idx"], "value": str(resume_path)})
                 elif f["required"]:
-                    need("Resume upload")
+                    need("Resume upload", "resume")  # config problem: see dry_run
             elif f["required"]:
-                need(label or "File upload")
+                need(label or "File upload", "file")  # cannot be answered: see dry_run
             continue
         filled = f["value"]
         if kind == "select":
@@ -223,19 +253,44 @@ COLLECT_JS = r"""
 
 MODAL_HTML_JS = ("() => { const r = document.querySelector('dialog[open]');"
                  " return r ? r.outerHTML : ''; }")
-BODY_TEXT_JS = "() => (document.body ? document.body.innerText : '')"
+# Page text minus the job description and company blurb, which can mention "captcha" etc.
+BODY_TEXT_JS = r"""
+() => { if (!document.body) return '';
+  const c = document.body.cloneNode(true);
+  const sel = '#job-details, .jobs-company__box, [class*="jobs-description"],'
+            + ' [class*="description__text"], [class*="jobs-box__html-content"]';
+  for (const e of c.querySelectorAll(sel)) e.remove();
+  for (const e of c.querySelectorAll('script, style, noscript, code, template, [hidden],'
+                                     + ' [aria-hidden="true"], .visually-hidden')) e.remove();
+  return c.textContent || ''; }
+"""
 DIALOG_TEXT_JS = ("() => { const r = document.querySelector('dialog[open]');"
                   " return r ? r.innerText : ''; }")
 HAS_PASSWORD_JS = "() => !!document.querySelector('input[type=password]')"
+# Guest sign-in / join modal (email field only, no password).
+HAS_LOGIN_JS = r"""
+() => [...document.querySelectorAll('input[name=session_key], input[autocomplete=username],'
+                                     + ' [class*="sign-in-modal"]')]
+        .some(e => e.offsetParent !== null) """
+# A checked radio inside the resume picker (a document card or a file name), not any radio.
 RESUME_SELECTED_JS = r"""
 () => { const r = document.querySelector('dialog[open]'); if (!r) return false;
-  return /resume/i.test(r.innerText) && !!r.querySelector('input[type=radio]:checked'); }
+  for (const i of r.querySelectorAll('input[type=radio]:checked')) {
+    const card = i.closest('[class*="document-upload"], [class*="resume"]');
+    if (card && r.contains(card)) return true;
+    let c = i.parentElement;
+    for (let k = 0; k < 4 && c && c !== r; k++, c = c.parentElement) {
+      if (c.tagName === 'FIELDSET' || c.querySelector('fieldset, legend')) break;
+      if (/\.(pdf|docx?)\b/i.test(c.innerText || '')) return true;
+    }
+  }
+  return false; }
 """
 
 
 def _blocked(page) -> str | None:
     return blocked_reason(page.url, page.evaluate(BODY_TEXT_JS), page.evaluate(DIALOG_TEXT_JS),
-                          bool(page.evaluate(HAS_PASSWORD_JS)))
+                          bool(page.evaluate(HAS_PASSWORD_JS)), bool(page.evaluate(HAS_LOGIN_JS)))
 
 
 def _shot(page, shots_dir: Path, job: Job, n: int, res: Result) -> None:
@@ -248,8 +303,9 @@ def _shot(page, shots_dir: Path, job: Job, n: int, res: Result) -> None:
 
 
 def _find_easy_apply(page):
-    for sel in ('button:has-text("Easy Apply")', 'a:has-text("Easy Apply")',
-                '[aria-label*="Easy Apply"]'):
+    """The job's own Easy Apply button only: never external Apply or a search filter pill."""
+    for sel in ('button.jobs-apply-button:has-text("Easy Apply")',
+                'button[aria-label^="Easy Apply to"]'):
         loc = page.locator(sel)
         for i in range(loc.count()):
             if loc.nth(i).is_visible():
@@ -287,7 +343,8 @@ def _close(page) -> None:
     else:
         page.keyboard.press("Escape")
     pause()
-    d = page.locator('button:has-text("Discard")')
+    d = page.locator('[role="alertdialog"] button:has-text("Discard"), '
+                     'dialog[open] button:has-text("Discard")')
     for i in range(d.count()):
         if d.nth(i).is_visible():
             safe_click(d.nth(i))
@@ -320,13 +377,24 @@ def dry_run(page, job: Job, answers: dict[str, str], resume_path: Path | None,
         if why:
             _shot(page, shots_dir, job, 0, res)
             return Result("blocked", why, res.screenshots)
+        if not on_job_page(page.url, job.job_id):
+            _shot(page, shots_dir, job, 0, res)
+            return Result("no-easy-apply", f"redirected away from the job (closed?): {page.url}",
+                          res.screenshots)
         btn = _find_easy_apply(page)
         if btn is None:
             _shot(page, shots_dir, job, 0, res)
-            return Result("no-easy-apply", "no Easy Apply button on the page", res.screenshots)
+            closed = closed_reason(page.evaluate(BODY_TEXT_JS))
+            return Result("no-easy-apply", closed or "no Easy Apply button on the page",
+                          res.screenshots)
         safe_click(btn)
         pause()
         page.wait_for_selector("dialog[open]", timeout=10000)
+        if not is_easy_apply_dialog(page.evaluate(DIALOG_TEXT_JS)):
+            _shot(page, shots_dir, job, 0, res)
+            _close(page)
+            return Result("unsupported", "dialog is not the Easy Apply form (external apply?)",
+                          res.screenshots)
         for step in range(1, MAX_STEPS + 1):
             why = _blocked(page)
             if why:
@@ -338,6 +406,17 @@ def dry_run(page, job: Job, answers: dict[str, str], resume_path: Path | None,
             if any(is_sensitive(m["question"]) or m["kind"] == "password" for m in missing):
                 _shot(page, shots_dir, job, step, res)
                 return Result("blocked", "sensitive field (password/code) asked", res.screenshots)
+            if any(m["kind"] == "resume" for m in missing):
+                _shot(page, shots_dir, job, step, res)
+                _close(page)
+                return Result("failed", "resume required but resume_path is not set or missing",
+                              res.screenshots)
+            files = [m["question"] for m in missing if m["kind"] == "file"]
+            if files:  # an answer cannot fix this: do not loop needs-answer <-> queued
+                _shot(page, shots_dir, job, step, res)
+                _close(page)
+                return Result("unsupported", "file upload asked (not a resume): "
+                              + "; ".join(files), res.screenshots)
             if missing:
                 _shot(page, shots_dir, job, step, res)
                 _close(page)
@@ -374,19 +453,23 @@ def dry_run(page, job: Job, answers: dict[str, str], resume_path: Path | None,
         return Result("failed", f"{type(e).__name__}: {str(e)[:200]}", res.screenshots)
 
 
+RETRYABLE = ("queued", "needs-answer", "dry-run-failed")  # statuses --job may run
+
+
 def pick_job(store, job_id: str | None):
     """Return (row, None) or (None, why). Default: first queued Easy Apply job not yet filled."""
     if job_id:
         rows = [r for r in store.jobs(limit=100_000) if r["job_id"] == job_id]
         if not rows:
             return None, f"job {job_id} not found"
-        r = rows[0]
-        if r["platform"] != "linkedin":
-            return None, f"job {job_id} is on {r['platform']}, not linkedin"
+        li = [r for r in rows if r["platform"] == "linkedin"]
+        if not li:
+            return None, f"job {job_id} is on {rows[0]['platform']}, not linkedin"
+        r = li[0]
         if not r["easy_apply"]:
             return None, f"job {job_id} is not Easy Apply"
-        if r["status"] not in ("queued", "needs-answer"):
-            return None, f"job {job_id} has status {r['status']} (need queued or needs-answer)"
+        if r["status"] not in RETRYABLE:
+            return None, f"job {job_id} has status {r['status']} (need {' or '.join(RETRYABLE)})"
         return r, None
     done = {e["job_id"] for e in store.conn.execute(
         "SELECT job_id FROM status_log WHERE status = 'dry-run-filled'")}
@@ -397,8 +480,9 @@ def pick_job(store, job_id: str | None):
 
 
 def record(store, job: Job, res: Result) -> None:
-    """Store the outcome of one dry run."""
+    """Store the outcome of one dry run. Dry-run statuses never read as real applications."""
     p, j = job.platform, job.job_id
+    store.clear_questions(p, j)  # questions from an earlier run no longer apply
     if res.outcome == "needs-answer":
         for q in res.questions:
             store.add_pending_question(p, j, q["question"], q["kind"], q["options"])
@@ -408,9 +492,11 @@ def record(store, job: Job, res: Result) -> None:
     elif res.outcome == "blocked":
         store.set_status(p, j, "paused-blocked", res.reason)
     elif res.outcome == "no-easy-apply":
-        store.set_status(p, j, "skipped", res.reason)
+        store.set_status(p, j, "no-easy-apply", res.reason)
+    elif res.outcome == "unsupported":
+        store.set_status(p, j, "unsupported", res.reason)
     else:
-        store.set_status(p, j, "failed", res.reason)
+        store.set_status(p, j, "dry-run-failed", res.reason)
 
 
 def run(cfg, store, job_id: str | None, dry: bool) -> int:

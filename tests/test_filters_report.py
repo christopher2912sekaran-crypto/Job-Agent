@@ -44,3 +44,17 @@ def test_status_log_and_report():
     assert "needs-answer: [linkedin] Cloud Engineer Intern" in text
     assert "years of experience?" in text
     assert "Applied: 0 (none)" in report.build(s, date(2000, 1, 1))
+
+
+def test_report_dry_runs_section():
+    s = Store(":memory:")
+    s.add_job(AI, source_email="m1")
+    s.add_job(INTERN, source_email="m1")
+    s.set_status("linkedin", "1", "dry-run-failed", "form error")
+    s.set_status("linkedin", "2", "paused-blocked", "captcha")
+    text = report.build(s, date.today())
+    dry = text.split("## Dry runs")[1].split("##")[0]
+    assert "dry-run-failed" in dry and "form error" in dry
+    problems = text.split("## Failed, blocked")[1].split("##")[0]
+    assert "paused-blocked" in problems and "dry-run-failed" not in problems
+    assert "Applied: 0 (none)" in text

@@ -148,7 +148,38 @@ def test_record_outcomes():
     li.record(s, j, li.Result("blocked", "r"))
     assert s.jobs()[0]["status"] == "paused-blocked"
     li.record(s, j, li.Result("failed", "r"))
-    assert s.jobs()[0]["status"] == "failed"
+    assert s.jobs()[0]["status"] == "dry-run-failed"
+    li.record(s, j, li.Result("no-easy-apply", "r"))
+    assert s.jobs()[0]["status"] == "no-easy-apply"
+    li.record(s, j, li.Result("unsupported", "r"))
+    assert s.jobs()[0]["status"] == "unsupported"
+
+
+def test_review_word_boundary_and_login():
+    assert li.classify_button("Preview") == "other"
+    assert li.classify_button("Review your application") == "next"
+    assert li.blocked_reason("https://x/jobs", "", has_login=True)
+
+
+def test_one_time_not_too_broad():
+    from job_agent.store.db import is_sensitive
+    assert not is_sensitive("Are you open to one-time travel?")
+    assert is_sensitive("Enter the one-time code")
+
+
+def test_non_resume_file_is_file_kind():
+    f = {"kind": "file", "label": "Cover letter", "required": True, "idx": "1",
+         "value": "", "options": [], "context": "Upload cover letter"}
+    _, missing = li.decide_step([f], {}, False, None)
+    assert missing[0]["kind"] == "file"
+
+
+def test_pick_job_prefers_linkedin_row():
+    s = Store(":memory:")
+    s.add_job(Job("naukri", "7", "t", "c", "l", "u", False))
+    s.add_job(Job("linkedin", "7", "t", "c", "l", "u", True))
+    s.set_status("linkedin", "7", "queued")
+    assert li.pick_job(s, "7")[0]["platform"] == "linkedin"
 
 
 def test_non_dry_raises():
@@ -160,3 +191,39 @@ def test_apply_requires_dry_run():
     with pytest.raises(SystemExit):
         main(["apply"])
     assert Path(__file__).exists()
+
+
+def test_on_job_page_and_closed():
+    assert li.on_job_page("https://www.linkedin.com/jobs/view/123/", "123")
+    assert not li.on_job_page("https://www.linkedin.com/jobs/search/?currentJobId=123", "123")
+    assert li.on_job_page("https://www.linkedin.com/jobs/view/eng-at-co-123/?x=1", "123")
+    assert li.on_job_page("https://www.linkedin.com/comm/jobs/view/123", "123")
+    assert not li.on_job_page("https://evil.site/x/jobs/view/123/", "123")
+    assert not li.on_job_page("https://www.linkedin.com/redir?u=/jobs/view/123/", "123")
+    assert li.is_easy_apply_dialog("Apply to Proximity Works\nContact info")
+    assert not li.is_easy_apply_dialog("Share your profile? Continue to apply on company site")
+    assert not li.is_easy_apply_dialog("Save this job?")
+    assert not li.on_job_page("https://www.linkedin.com/jobs/view/1234/", "123")
+    assert not li.on_job_page("https://www.linkedin.com/jobs/collections/remote/", "123")
+    assert li.closed_reason("Unable to load the page. Job id provided may not be valid")
+    assert li.closed_reason("Senior engineer, apply now") is None
+
+
+def test_missing_resume_is_config_failure():
+    f = {"kind": "file", "label": "Upload resume", "required": True, "idx": "1",
+         "value": "", "options": [], "context": "Resume"}
+    _, missing = li.decide_step([f], {}, False, None)
+    assert missing[0]["kind"] == "resume"
+    assert li.classify_button("Continue to next step") == "next"
+
+
+def test_pick_job_retry_rules_and_stale_questions():
+    s = Store(":memory:")
+    j = Job("linkedin", "1", "t", "c", "l", "u", True)
+    s.add_job(j)
+    s.set_status("linkedin", "1", "dry-run-failed")
+    assert li.pick_job(s, "1")[0] is not None
+    s.add_pending_question("linkedin", "1", "Cover letter", "file")
+    li.record(s, j, li.Result("unsupported", "file upload asked"))
+    assert li.pick_job(s, "1")[0] is None
+    assert s.pending_questions() == []
