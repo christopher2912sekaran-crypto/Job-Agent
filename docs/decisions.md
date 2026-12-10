@@ -34,3 +34,8 @@ Why: quantity mode (D-1); with defaults 79/79 real jobs queue.
 Decision: dependency `playwright` (1.65.3, user approved); launch with `channel="chrome"` and a persistent profile in `browser-profile/` the user signs into by hand.
 Rejected: Playwright's bundled Chromium (extra download, looks less like a real browser); Selenium.
 Why: Chrome 158 already installed and launches headless from the venv; a real profile lowers the risk flagged in PLAN.md.
+
+## D-6 (2026-12-11) Easy Apply is dry-run only, guarded clicks, never guess
+Decision: `apply/linkedin.py` has no submit mode (non-dry-run raises); every click goes through `safe_click`, which refuses "submit" text/aria-label; at the Submit step it screenshots, closes and discards. Answers only from the answers bank or LinkedIn prefill, exact option match only; required unanswered -> needs-answer. Resume uploads only to resume/CV inputs. Password inputs, /login|/checkpoint|/authwall|/uas/ URLs, captcha text -> paused-blocked; password/code questions are never stored.
+Rejected: substring option matching (picked "JavaScript" for "Java"); uploading the resume to any file input.
+Why: first real dry run (job 4495462390) reached step 5/5 with nothing sent; strongest-model review found 2 high issues (cover-letter upload, password stored as an answer), fixed and re-reviewed.

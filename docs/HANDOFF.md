@@ -7,8 +7,8 @@ Start here. Read this, docs/GOAL.md and the newest lead note in docs/handoffs/.
 - How to run it: see CLAUDE.md, Commands.
 
 ## Architecture
-- `src/job_agent/`: `config.py` (reads gitignored config.local.yaml), `gmail/client.py` (read-only OAuth, token.json), `parsers/linkedin.py` (alert email plain text -> Job), `store/db.py` (SQLite, dedupe on platform+job_id, `status_log` history, D-3), `models.py`, `filters.py` (preferences.yaml, D-4), `report.py` (daily report from status_log), `cli.py` (`fetch`, `status`, `queue`, `report`; run as `.venv/Scripts/python -m job_agent.cli <cmd>`).
-- Planned next: Playwright LinkedIn Easy Apply (dry run first), answers bank, scheduler. See docs/PLAN.md.
+- `src/job_agent/`: `config.py` (reads gitignored config.local.yaml), `gmail/client.py` (read-only OAuth, token.json), `parsers/linkedin.py` (alert email plain text -> Job), `store/db.py` (SQLite, dedupe on platform+job_id, `status_log` history, D-3), `models.py`, `filters.py` (preferences.yaml, D-4), `report.py` (daily report from status_log), `browser.py` (Chrome profile, D-5), `apply/linkedin.py` (Easy Apply dry run, D-6), `cli.py` (`fetch`, `status`, `queue`, `report`, `login`, `apply --dry-run`, `answers`; run as `.venv/Scripts/python -m job_agent.cli <cmd>`).
+- Planned next: report status mapping for dry runs, more dry runs, then the first real submit (user OK), scheduler. See docs/PLAN.md.
 
 ## Gotchas
 <!-- One line each, newest last: - thing that bites - what to do instead -->
@@ -16,6 +16,8 @@ Start here. Read this, docs/GOAL.md and the newest lead note in docs/handoffs/.
 - Google OAuth app is in Testing mode: sign-in expires every 7 days - publish needs homepage + privacy URLs on Branding page.
 - Personal data (Gmail address, resume path) lives only in config.local.yaml; never commit it.
 - heavy_lock.py cannot find a relative `.venv/Scripts/python` - pass the absolute path to python.exe.
+- LinkedIn's Easy Apply modal is a plain `<dialog open>`, not `[role=dialog]`; select placeholders are `<option value="" disabled hidden>`.
+- Dry-run screenshots and saved modal HTML hold personal data - keep them in screenshots/ (gitignored), never workspace/.
 - Status changes go through `Store.set_status` so the daily report sees them - never UPDATE jobs.status directly.
 
 ## Live session

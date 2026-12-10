@@ -91,6 +91,40 @@ def cmd_login(cfg: config.Config, store: Store, args: argparse.Namespace) -> int
     return 0
 
 
+def cmd_apply(cfg: config.Config, store: Store, args: argparse.Namespace) -> int:
+    from job_agent.apply import linkedin as apply_linkedin
+
+    return apply_linkedin.run(cfg, store, args.job, args.dry_run)
+
+
+def cmd_answers(cfg: config.Config, store: Store, args: argparse.Namespace) -> int:
+    if args.set:
+        try:
+            store.set_answer(args.set[0], args.set[1])
+        except ValueError as e:
+            print(e)
+            return 1
+        print(f"saved answer for: {args.set[0]}")
+        return 0
+    seen: set[str] = set()
+    for q in store.pending_questions():
+        if q["question_key"] in seen:
+            continue
+        seen.add(q["question_key"])
+        print(f"\n{q['question']}  ({q['kind']})")
+        if q["options"] and q["options"] != "[]":
+            print(f"  options: {q['options']}")
+        ans = input("  answer (blank to skip): ").strip()
+        if ans:
+            try:
+                store.set_answer(q["question"], ans)
+            except ValueError as e:
+                print(f"  {e}")
+    if not seen:
+        print("No pending questions.")
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="job-agent")
     sub = p.add_subparsers(dest="command", required=True)
@@ -104,11 +138,17 @@ def parser() -> argparse.ArgumentParser:
     r.add_argument("--date", help="YYYY-MM-DD, default today")
     lg = sub.add_parser("login", help="open the agent's Chrome profile to sign in by hand")
     lg.add_argument("platform", choices=["linkedin"])
+    a = sub.add_parser("apply", help="Easy Apply dry run on one queued job (never submits)")
+    a.add_argument("--dry-run", action="store_true", required=True,
+                   help="fill the form, never submit (the only mode)")
+    a.add_argument("--job", help="job id (default: first queued Easy Apply job)")
+    an = sub.add_parser("answers", help="answer pending form questions")
+    an.add_argument("--set", nargs=2, metavar=("QUESTION", "ANSWER"), help="save one answer")
     return p
 
 
 COMMANDS = {"fetch": cmd_fetch, "status": cmd_status, "queue": cmd_queue, "report": cmd_report,
-            "login": cmd_login}
+            "login": cmd_login, "apply": cmd_apply, "answers": cmd_answers}
 
 
 def main(argv: list[str] | None = None) -> int:

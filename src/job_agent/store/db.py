@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -37,11 +39,41 @@ CREATE TABLE IF NOT EXISTS status_log (
     at        TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS status_log_at ON status_log (at);
+CREATE TABLE IF NOT EXISTS answers (
+    question_key TEXT PRIMARY KEY,
+    question     TEXT NOT NULL,
+    answer       TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS questions (
+    platform     TEXT NOT NULL,
+    job_id       TEXT NOT NULL,
+    question_key TEXT NOT NULL,
+    question     TEXT NOT NULL,
+    kind         TEXT,
+    options      TEXT,
+    seen_at      TEXT NOT NULL,
+    PRIMARY KEY (platform, job_id, question_key)
+);
 """
 
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+SENSITIVE = re.compile(r"password|passcode|verification code|security code|\botp\b|one[- ]time",
+                       re.IGNORECASE)
+
+
+def is_sensitive(text: str) -> bool:
+    return bool(SENSITIVE.search(text))
+
+
+def normalize_question(text: str) -> str:
+    """Lowercase, collapse whitespace, strip trailing '*' (required marker)."""
+    t = " ".join(text.lower().split())
+    return t.rstrip("* ").strip()
 
 
 class Store:
@@ -78,6 +110,51 @@ class Store:
         )
         self._log(platform, job_id, status, reason)
         self.conn.commit()
+
+    def log_event(self, platform: str, job_id: str, event: str, reason: str | None = None):
+        """Write status_log without changing jobs.status."""
+        self._log(platform, job_id, event, reason)
+        self.conn.commit()
+
+    def get_answers(self) -> dict[str, str]:
+        return {r["question_key"]: r["answer"]
+                for r in self.conn.execute("SELECT question_key, answer FROM answers")}
+
+    def set_answer(self, question: str, answer: str) -> None:
+        if is_sensitive(question):
+            raise ValueError("refusing to store an answer for a password/verification question")
+        key = normalize_question(question)
+        self.conn.execute(
+            "INSERT OR REPLACE INTO answers VALUES (?, ?, ?, ?)",
+            (key, question.strip(), answer, _now()),
+        )
+        jobs = list(self.conn.execute(
+            "SELECT platform, job_id FROM questions WHERE question_key = ?", (key,)))
+        self.conn.execute("DELETE FROM questions WHERE question_key = ?", (key,))
+        self.conn.commit()
+        for j in jobs:
+            left = self.conn.execute(
+                "SELECT 1 FROM questions WHERE platform = ? AND job_id = ?",
+                (j["platform"], j["job_id"])).fetchone()
+            cur = self.conn.execute(
+                "SELECT status FROM jobs WHERE platform = ? AND job_id = ?",
+                (j["platform"], j["job_id"])).fetchone()
+            if left is None and cur and cur["status"] == "needs-answer":
+                self.set_status(j["platform"], j["job_id"], "queued", "answers complete")
+
+    def add_pending_question(self, platform: str, job_id: str, question: str,
+                             kind: str = "text", options: list[str] | None = None) -> None:
+        if is_sensitive(question):
+            return  # never keep password/code prompts
+        self.conn.execute(
+            "INSERT OR REPLACE INTO questions VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (platform, job_id, normalize_question(question), question.strip(), kind,
+             json.dumps(options or []), _now()),
+        )
+        self.conn.commit()
+
+    def pending_questions(self) -> list[sqlite3.Row]:
+        return list(self.conn.execute("SELECT * FROM questions ORDER BY seen_at"))
 
     def events(self, since: str, until: str) -> list[sqlite3.Row]:
         """Status changes with since <= at < until (UTC ISO strings), joined with the job."""
