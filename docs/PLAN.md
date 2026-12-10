@@ -1,6 +1,6 @@
 # Job Agent: plan
 
-Status: draft, updated 2026-12-11 with your answers. Two small questions are left at the end.
+Status: draft, updated 2026-12-11. All questions answered.
 
 ## What it does
 
@@ -17,6 +17,8 @@ Order of platforms: **LinkedIn**, then **Naukri**, then others (Indeed, Wellfoun
 | Submitting | **Auto-submit**, staggered to one application per hour per platform. Runs only during active hours (default 09:00–22:00), with random jitter |
 | Claude | Not needed to run the agent. A Claude Pro subscription has no API access, and quantity mode doesn't need an LLM to score jobs. A cover note, where a form asks for one, comes from a template. Claude Code (this tool) is used to *build* the agent |
 | Interface | CLI |
+| Location | No constraint: any location, remote included. The location filter is off by default |
+| Resume | One PDF on your machine. Its path is in `config.local.yaml` (gitignored). The resume is never copied into the repo |
 
 ## Risk you accepted
 
@@ -80,8 +82,3 @@ Each phase is a separate branch and pull request into `main`.
 
 1. Create a Google Cloud project, turn on the Gmail API, and download an OAuth client file (`credentials.json`, desktop app type) into the repo folder. The file is gitignored. Step-by-step instructions will come with phase 1.
 2. Check that LinkedIn job alerts are turned on and arriving in the Gmail account. Use broad searches, such as "AI engineer", "cloud engineer" and "software engineer", in your preferred locations.
-
-## Questions left
-
-1. Locations: which cities or countries, and is remote OK? (This fills both the filters and the location questions on forms.)
-2. Where is your resume PDF? Phase 3 needs it.
