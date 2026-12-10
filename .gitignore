@@ -1,0 +1,15 @@
+# Secrets and local state
+.env
+.env.*
+credentials.json
+token.json
+*.sqlite
+*.db
+browser-profile/
+# Python
+.venv/
+__pycache__/
+*.pyc
+# Method scratch
+.claude/cco-incoming/
+.claude/settings.local.json
