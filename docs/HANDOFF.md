@@ -19,7 +19,8 @@ Start here. Read this, docs/GOAL.md and the newest lead note in docs/handoffs/.
 - LinkedIn's Easy Apply modal is a plain `<dialog open>`, not `[role=dialog]`; select placeholders are `<option value="" disabled hidden>`.
 - Dry-run screenshots and saved modal HTML hold personal data - keep them in screenshots/ (gitignored), never workspace/.
 - Status changes go through `Store.set_status` so the daily report sees them - never UPDATE jobs.status directly.
+- Alert-email jobs go stale fast (5 of 7 S4 dry runs hit closed postings) - fetch fresh alerts before a dry-run batch; closed pages may redirect to search (D-7).
 
 ## Live session
 
-Live session: Sprint 2 - CLI fetch, filters, daily report (2026-12-11 03:02)
+Live session: Sprint 4 - Dry-run follow-ups and more dry runs (2026-12-11 03:23)
