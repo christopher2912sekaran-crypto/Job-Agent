@@ -83,6 +83,21 @@ def test_decide_needs_answer_and_fill():
     assert not acts and not miss
 
 
+def test_star_label_means_required():
+    yn = ({"label": "Yes", "checked": False}, {"label": "No", "checked": False})
+    f = _f("radio", "Background check ok?*", required=False, options=yn)
+    _, miss = li.decide_step([f], {}, False, None)
+    assert miss and miss[0]["kind"] == "radio"
+    _, miss = li.decide_step([_f("radio", "Optional?", required=False, options=yn)], {},
+                             False, None)
+    assert not miss
+
+
+def test_field_error_text():
+    assert li.FIELD_ERROR.search("Yes No This field is required Back Review")
+    assert not li.FIELD_ERROR.search("Additional Questions Back Review")
+
+
 def test_file_rules(tmp_path):
     cv = tmp_path / "cv.pdf"
     cv.write_text("x")

@@ -97,7 +97,51 @@ def cmd_apply(cfg: config.Config, store: Store, args: argparse.Namespace) -> int
     return apply_linkedin.run(cfg, store, args.job, args.dry_run)
 
 
+def cmd_draft(cfg: config.Config, store: Store, args: argparse.Namespace) -> int:
+    from job_agent import tailor
+
+    jobs = [r for r in store.jobs(status="needs-answer", limit=100_000)
+            if not args.job or r["job_id"] == args.job]
+    if not jobs:
+        print("draft: no needs-answer job" + (f" {args.job}" if args.job else ""))
+        return 1
+    for j in jobs:
+        print(f"\ndraft: {j['title']} - {j['company']} [{j['job_id']}]")
+        try:
+            saved = tailor.draft_job(store, cfg.root, dict(j))
+        except (RuntimeError, OSError) as e:
+            print(f"  failed: {e}")
+            return 1
+        for q, a, scope in saved:
+            print(f"  [{scope}] {q}\n    -> {a}")
+        left = store.conn.execute("SELECT COUNT(*) FROM questions WHERE job_id = ?",
+                                  (j["job_id"],)).fetchone()[0]
+        print(f"  drafted {len(saved)}, still open {left}")
+    return 0
+
+
+def _review(store: Store, interactive: bool) -> int:
+    rows = store.drafts()
+    if not rows:
+        print("No drafts waiting for review.")
+    for d in rows:
+        where = d["company_key"] or "all companies"
+        print(f"\n[{where}] {d['question']}\n  draft: {d['answer']}")
+        if not interactive:
+            continue
+        c = input("  (a)pprove, (e)dit, (s)kip: ").strip().lower()
+        if c == "a":
+            store.approve(d["question_key"], d["company_key"])
+        elif c == "e":
+            new = input("  your answer: ").strip()
+            if new:
+                store.approve(d["question_key"], d["company_key"], new)
+    return 0
+
+
 def cmd_answers(cfg: config.Config, store: Store, args: argparse.Namespace) -> int:
+    if args.drafts or args.review:
+        return _review(store, args.review)
     if args.set:
         try:
             store.set_answer(args.set[0], args.set[1])
@@ -144,11 +188,16 @@ def parser() -> argparse.ArgumentParser:
     a.add_argument("--job", help="job id (default: first queued Easy Apply job)")
     an = sub.add_parser("answers", help="answer pending form questions")
     an.add_argument("--set", nargs=2, metavar=("QUESTION", "ANSWER"), help="save one answer")
+    an.add_argument("--drafts", action="store_true", help="list drafted answers awaiting review")
+    an.add_argument("--review", action="store_true",
+                    help="approve or edit drafted answers (a real submit uses approved only)")
+    d = sub.add_parser("draft", help="draft answers for needs-answer jobs with Antigravity")
+    d.add_argument("--job", help="job id (default: every needs-answer job)")
     return p
 
 
 COMMANDS = {"fetch": cmd_fetch, "status": cmd_status, "queue": cmd_queue, "report": cmd_report,
-            "login": cmd_login, "apply": cmd_apply, "answers": cmd_answers}
+            "login": cmd_login, "apply": cmd_apply, "answers": cmd_answers, "draft": cmd_draft}
 
 
 def main(argv: list[str] | None = None) -> int:

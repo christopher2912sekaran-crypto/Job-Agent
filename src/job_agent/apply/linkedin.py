@@ -173,7 +173,8 @@ def decide_step(fields: list[dict], answers: dict[str, str], resume_selected: bo
             sel = f.get("selected") or {}
             filled = "" if is_placeholder(sel.get("label", ""), sel.get("value", ""),
                                           bool(sel.get("disabled"))) else f["value"]
-        if filled or not f["required"]:
+        required = f["required"] or " ".join((f["label"] or "").split()).endswith("*")
+        if filled or not required:
             continue  # prefilled by LinkedIn, or optional
         ans = answers.get(normalize_question(label))
         if ans is None:
@@ -225,10 +226,17 @@ COLLECT_JS = r"""
       const gid = fs || el;
       if (seenGroups.has(gid)) continue; seenGroups.add(gid);
       const inputs = fs ? [...fs.querySelectorAll('input[type=' + type + ']')] : [el];
-      const legend = fs ? txt(fs.querySelector('legend') || fs.querySelector('[data-test-form-builder-radio-button-form-component__title]')) : labelOf(el);
-      const opts = inputs.map(i => ({label: labelOf(i) || i.value, checked: i.checked, idx: String(++n)}));
+      // 2026 layout: the question is a <p> just before the fieldset, option text sits in
+      // the [role=radio] wrapper and the <label> is empty.
+      const prev = fs && fs.previousElementSibling;
+      const roleBox = el.closest('[role=radio], [role=checkbox]');
+      const legend = (fs ? txt(fs.querySelector('legend') || fs.querySelector('[data-test-form-builder-radio-button-form-component__title]')) : '')
+        || (prev && prev.tagName !== 'FIELDSET' ? txt(prev) : '')
+        || (roleBox ? roleBox.getAttribute('aria-label') || '' : '') || (fs ? '' : labelOf(el));
+      const optText = i => { const b = i.closest('[role=radio], [role=checkbox]'); return labelOf(i) || (b ? txt(b) : '') || i.value; };
+      const opts = inputs.map(i => ({label: optText(i), checked: i.checked, idx: String(++n)}));
       inputs.forEach((i, k) => i.setAttribute('data-ja', opts[k].idx));
-      out.push({kind: type === 'radio' ? 'radio' : 'checkgroup', label: legend, required: req || (fs && /required/i.test(txt(fs))), options: opts, value: opts.some(o => o.checked) ? 'x' : ''});
+      out.push({kind: type === 'radio' ? 'radio' : 'checkgroup', label: legend, required: req || /\*\s*$/.test(legend) || (fs && /required/i.test(txt(fs))), options: opts, value: opts.some(o => o.checked) ? 'x' : ''});
       continue;
     }
     el.setAttribute('data-ja', String(++n));
@@ -263,6 +271,17 @@ BODY_TEXT_JS = r"""
   for (const e of c.querySelectorAll('script, style, noscript, code, template, [hidden],'
                                      + ' [aria-hidden="true"], .visually-hidden')) e.remove();
   return c.textContent || ''; }
+"""
+# Inline validation text LinkedIn shows under a field (not role=alert): never loop on it.
+FIELD_ERROR = re.compile(r"this field is required|please (?:enter|make) a (?:valid )?"
+                         r"(?:selection|answer|number)|enter a (?:valid|whole|decimal) number",
+                         re.IGNORECASE)
+# The job description, for tailored answers (D-8); falls back to the main column's text.
+DESCRIPTION_JS = r"""
+() => { const sel = '#job-details, [class*="jobs-description__content"],'
+                  + ' [class*="jobs-box__html-content"], [class*="jobs-description"]';
+  const e = document.querySelector(sel) || document.querySelector('main') || document.body;
+  return e ? (e.innerText || '').slice(0, 12000) : ''; }
 """
 DIALOG_TEXT_JS = ("() => { const r = document.querySelector('dialog[open]');"
                   " return r ? r.innerText : ''; }")
@@ -367,8 +386,20 @@ def _next_button(page):
     return ("next", nxt) if nxt is not None else ("none", None)
 
 
+def _save_description(page, job: Job, desc_dir: Path | None) -> None:
+    if desc_dir is None:
+        return
+    try:
+        text = page.evaluate(DESCRIPTION_JS) or ""
+    except Exception:  # noqa: BLE001 - a description is nice to have; never fail the run
+        return
+    desc_dir.mkdir(parents=True, exist_ok=True)
+    head = f"{job.title}\n{job.company}\n{job.location}\n{job.url}\n\n"
+    (desc_dir / f"linkedin-{job.job_id}.txt").write_text(head + text, encoding="utf-8")
+
+
 def dry_run(page, job: Job, answers: dict[str, str], resume_path: Path | None,
-            shots_dir: Path) -> Result:
+            shots_dir: Path, desc_dir: Path | None = None) -> Result:
     res = Result("failed")
     try:
         page.goto(job.url, wait_until="domcontentloaded")
@@ -382,6 +413,8 @@ def dry_run(page, job: Job, answers: dict[str, str], resume_path: Path | None,
             return Result("no-easy-apply", f"redirected away from the job (closed?): {page.url}",
                           res.screenshots)
         btn = _find_easy_apply(page)
+        if btn is not None:
+            _save_description(page, job, desc_dir)
         if btn is None:
             _shot(page, shots_dir, job, 0, res)
             closed = closed_reason(page.evaluate(BODY_TEXT_JS))
@@ -436,11 +469,12 @@ def dry_run(page, job: Job, answers: dict[str, str], resume_path: Path | None,
             pause()
             err = page.locator('dialog[open] [role="alert"]:visible, '
                                'dialog[open] [aria-invalid="true"]')
-            if err.count():
+            inline = FIELD_ERROR.search(page.evaluate(DIALOG_TEXT_JS) or "")
+            if err.count() or inline:
                 _shot(page, shots_dir, job, step + 100, res)
                 _close(page)
-                return Result("failed", "form error after Next: "
-                              + _clean_label(err.first.inner_text())[:120], res.screenshots)
+                msg = inline.group(0) if inline else _clean_label(err.first.inner_text())
+                return Result("failed", "form error after Next: " + msg[:120], res.screenshots)
         _close(page)
         return Result("failed", f"more than {MAX_STEPS} steps", res.screenshots)
     except ClickRefused as e:
@@ -520,7 +554,8 @@ def run(cfg, store, job_id: str | None, dry: bool) -> int:
             str(cfg.browser_profile), channel="chrome", headless=False, no_viewport=True)
         try:
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
-            res = dry_run(page, job, store.get_answers(), cfg.resume_path, shots)
+            res = dry_run(page, job, store.get_answers(job.company), cfg.resume_path, shots,
+                          cfg.root / "data" / "jobs")
         finally:
             ctx.close()
     record(store, job, res)

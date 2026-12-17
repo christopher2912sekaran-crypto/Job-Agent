@@ -20,7 +20,9 @@ Start here. Read this, docs/GOAL.md and the newest lead note in docs/handoffs/.
 - Dry-run screenshots and saved modal HTML hold personal data - keep them in screenshots/ (gitignored), never workspace/.
 - Status changes go through `Store.set_status` so the daily report sees them - never UPDATE jobs.status directly.
 - Alert-email jobs go stale fast (5 of 7 S4 dry runs hit closed postings) - fetch fresh alerts before a dry-run batch; closed pages may redirect to search (D-7).
+- `agy -p` in plan mode refuses shell commands headless; tell it to use only search_web/read_url, never --dangerously-skip-permissions (D-8). --json-schema is not enforced in print mode: ask for a JSON block and parse it.
+- LinkedIn's 2026 Easy Apply radios: question is a <p> before the fieldset, option text in [role=radio], empty <label>; required shows only as a trailing '*'.
 
 ## Live session
 
-Live session: Sprint 4 - Dry-run follow-ups and more dry runs (2026-12-11 03:23)
+Live session: Sprint 5 - Antigravity drafting and dry-run loop (2026-12-17, ended)

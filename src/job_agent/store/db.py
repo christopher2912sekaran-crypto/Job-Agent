@@ -55,7 +55,28 @@ CREATE TABLE IF NOT EXISTS questions (
     seen_at      TEXT NOT NULL,
     PRIMARY KEY (platform, job_id, question_key)
 );
+CREATE TABLE IF NOT EXISTS company_answers (
+    company_key  TEXT NOT NULL,
+    question_key TEXT NOT NULL,
+    question     TEXT NOT NULL,
+    answer       TEXT NOT NULL,
+    source       TEXT NOT NULL DEFAULT 'drafted',
+    approved     INTEGER NOT NULL DEFAULT 0,
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (company_key, question_key)
+);
 """
+
+# answers gained source/approved (D-8); rows from before are the user's own.
+MIGRATIONS = [
+    ("answers", "source", "ALTER TABLE answers ADD COLUMN source TEXT NOT NULL DEFAULT 'user'"),
+    ("answers", "approved",
+     "ALTER TABLE answers ADD COLUMN approved INTEGER NOT NULL DEFAULT 1"),
+]
+
+
+def company_key(company: str) -> str:
+    return " ".join(company.lower().split())
 
 
 def _now() -> str:
@@ -84,6 +105,11 @@ class Store:
         self.conn = sqlite3.connect(str(path))
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        for table, col, sql in MIGRATIONS:
+            cols = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            if col not in cols:
+                self.conn.execute(sql)
+        self.conn.commit()
 
     def add_job(self, job: Job, source_email: str | None = None) -> bool:
         """Insert a job; return True if it was new."""
@@ -117,22 +143,81 @@ class Store:
         self._log(platform, job_id, event, reason)
         self.conn.commit()
 
-    def get_answers(self) -> dict[str, str]:
-        return {r["question_key"]: r["answer"]
-                for r in self.conn.execute("SELECT question_key, answer FROM answers")}
+    def get_answers(self, company: str | None = None,
+                    approved_only: bool = False) -> dict[str, str]:
+        """General answers, overlaid by this company's answers. approved_only: for real
+        submits (D-8), which must never use a draft the user has not approved."""
+        cond = " WHERE approved = 1" if approved_only else ""
+        out = {r["question_key"]: r["answer"]
+               for r in self.conn.execute(f"SELECT question_key, answer FROM answers{cond}")}
+        if company:
+            q = "SELECT question_key, answer FROM company_answers WHERE company_key = ?"
+            q += " AND approved = 1" if approved_only else ""
+            out.update({r["question_key"]: r["answer"]
+                        for r in self.conn.execute(q, (company_key(company),))})
+        return out
 
-    def set_answer(self, question: str, answer: str) -> None:
+    def set_answer(self, question: str, answer: str, source: str = "user",
+                   company: str | None = None) -> bool:
+        """Save an answer; return False if skipped. The user's answers are approved; drafted
+        ones are not and never replace a user answer. company: scope it to that company."""
         if is_sensitive(question):
             raise ValueError("refusing to store an answer for a password/verification question")
         key = normalize_question(question)
-        self.conn.execute(
-            "INSERT OR REPLACE INTO answers VALUES (?, ?, ?, ?)",
-            (key, question.strip(), answer, _now()),
-        )
-        jobs = list(self.conn.execute(
-            "SELECT platform, job_id FROM questions WHERE question_key = ?", (key,)))
-        self.conn.execute("DELETE FROM questions WHERE question_key = ?", (key,))
+        approved = int(source == "user")
+        table, where, args = "answers", "question_key = ?", (key,)
+        if company:
+            table, where = "company_answers", "company_key = ? AND question_key = ?"
+            args = (company_key(company), key)
+        old = self.conn.execute(f"SELECT source FROM {table} WHERE {where}", args).fetchone()
+        if source != "user" and old is not None and old["source"] == "user":
+            return False
+        if company:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO company_answers VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (company_key(company), key, question.strip(), answer, source, approved, _now()))
+            jobs = list(self.conn.execute(
+                "SELECT q.platform, q.job_id FROM questions q JOIN jobs j"
+                " USING (platform, job_id) WHERE q.question_key = ?"
+                " AND lower(trim(j.company)) = ?", (key, company_key(company))))
+        else:
+            self.conn.execute(
+                "INSERT OR REPLACE INTO answers (question_key, question, answer, updated_at,"
+                " source, approved) VALUES (?, ?, ?, ?, ?, ?)",
+                (key, question.strip(), answer, _now(), source, approved))
+            jobs = list(self.conn.execute(
+                "SELECT platform, job_id FROM questions WHERE question_key = ?", (key,)))
+        for j in jobs:
+            self.conn.execute(
+                "DELETE FROM questions WHERE platform = ? AND job_id = ? AND question_key = ?",
+                (j["platform"], j["job_id"], key))
         self.conn.commit()
+        self._requeue(jobs)
+        return True
+
+    def drafts(self) -> list[dict]:
+        """Answers not yet approved by the user: general and per company."""
+        out = [dict(r, company_key="") for r in self.conn.execute(
+            "SELECT question_key, question, answer FROM answers WHERE approved = 0")]
+        out += [dict(r) for r in self.conn.execute(
+            "SELECT company_key, question_key, question, answer FROM company_answers"
+            " WHERE approved = 0 ORDER BY company_key")]
+        return out
+
+    def approve(self, question_key: str, company: str = "", answer: str | None = None):
+        """Mark a draft approved, optionally with the user's edited text."""
+        if company:
+            table, where = "company_answers", "company_key = ? AND question_key = ?"
+            args: tuple = (company_key(company), question_key)
+        else:
+            table, where, args = "answers", "question_key = ?", (question_key,)
+        sets = "approved = 1, updated_at = ?" + (", answer = ?, source = 'user'"
+                                                 if answer is not None else "")
+        vals = (_now(),) + ((answer,) if answer is not None else ())
+        self.conn.execute(f"UPDATE {table} SET {sets} WHERE {where}", vals + args)
+        self.conn.commit()
+
+    def _requeue(self, jobs) -> None:
         for j in jobs:
             left = self.conn.execute(
                 "SELECT 1 FROM questions WHERE platform = ? AND job_id = ?",
